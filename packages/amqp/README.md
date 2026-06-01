@@ -1,27 +1,13 @@
 # @lkw-bridges/amqp
 
-> AMQP → HTTP bridge for the [LKW](https://lkw.digital) low-code workflow platform.
->
-> Subscribes to RabbitMQ (or any AMQP 0-9-1 broker) on your infrastructure and
-> POSTs message payloads to LKW workflow trigger endpoints. Lets you connect any
-> AMQP-speaking legacy system to LKW workflows **without modifying the platform**.
+AMQP → HTTP bridge for the [LKW](https://lkw.digital) low-code workflow platform.
+
+Subscribes to RabbitMQ (or any AMQP 0-9-1 broker) on your infrastructure and
+POSTs message payloads to LKW workflow trigger endpoints.
 
 Part of the [`lkw-bridges`](https://github.com/lkw-ai/lkw-bridges) monorepo.
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-
-## Why this exists
-
-LKW is a horizontal low-code workflow platform — its public contract is HTTP
-(webhooks, REST API). When a client's legacy system speaks AMQP internally and
-can't easily emit HTTP webhooks, you have two options:
-
-1. Modify the LKW platform to natively consume AMQP. Couples the platform to one
-   client's infrastructure choice — every other client carries the weight.
-2. **Run this bridge** on the client's infrastructure. AMQP stays on their side;
-   LKW stays HTTP-only. New protocols → new packages in this monorepo.
-
-Same model n8n / Zapier / Make use for input adapters.
 
 ## Quick start
 
@@ -32,7 +18,7 @@ Same model n8n / Zapier / Make use for input adapters.
 logLevel: info
 
 amqp:
-  url: ${AMQP_URL}              # amqp://user:pass@broker.client.local:5672
+  url: ${AMQP_URL}              # amqp://user:pass@broker.local:5672
 
 lkw:
   apiBaseUrl: https://api.lkw.digital
@@ -43,13 +29,14 @@ redis:
 
 queues:
   - name: orders.created
-    workflowId: 5e816a27-9c3d-4e4e-90f0-ce1fb585f4bb
+    workflowId: 00000000-0000-0000-0000-000000000000
     prefetch: 1
     requeueOnFailure: false
     dedupTtlSeconds: 86400      # 24h idempotency window per messageId
 ```
 
-See [`examples/config.arcom.yaml`](./examples/config.arcom.yaml) for a complete real-world example.
+See [`examples/config.example.yaml`](./examples/config.example.yaml) for a more
+complete example.
 
 ### 2. Run via Docker
 
@@ -79,15 +66,14 @@ For each `queues[]` entry, the bridge:
 3. (Optional) Checks Redis for the `messageId` — skips if already processed.
 4. POSTs the payload to `{{lkw.apiBaseUrl}}/workflows/trigger/{{workflowId}}`
    with `X-API-Key: {{lkw.apiKey}}`.
-5. On `2xx`: ACK the message + mark as processed in Redis.
+5. On `2xx`: ACK the message + mark as processed in Redis (claim-on-success).
 6. On `4xx`: NACK without requeue → message goes to DLQ.
 7. On `5xx` or network error: NACK with `requeueOnFailure` policy.
 
 ```
 ┌──────────────┐         ┌───────────────────┐         ┌──────────────────┐
-│  Client      │  AMQP   │  lkw-bridge-amqp  │  HTTPS  │   LKW Platform   │
-│  System X    │ ──────▶ │  (this service)   │ ──────▶ │  api.lkw.digital │
-│  (publishes) │         │                   │         │  /workflows/...  │
+│  Your        │  AMQP   │  lkw-bridge-amqp  │  HTTPS  │   LKW Platform   │
+│  broker      │ ──────▶ │  (this container) │ ──────▶ │  api.lkw.digital │
 └──────────────┘         └─────────┬─────────┘         └──────────────────┘
                                    │
                               ┌────▼────┐
@@ -118,6 +104,30 @@ For each `queues[]` entry, the bridge:
 
 YAML values support `${ENV_VAR}` syntax. Throws at startup if a referenced env
 is missing — fail-fast over silent misconfiguration.
+
+## Operations
+
+- **Health**: process exits non-zero on fatal config errors at startup.
+  AMQP reconnects automatically. Logs go to stdout in structured JSON (pino).
+- **Dead-letter queue**: when `requeueOnFailure: false`, each queue `X` gets
+  a paired `X.dlx` exchange and `X.dlq` queue. Inspect failed messages with
+  `rabbitmqadmin get queue=X.dlq ackmode=ack_requeue_true count=5`.
+- **Idempotency**: messages with a `messageId` property are deduplicated via
+  Redis. The bridge uses **claim-on-success**: the Redis key is written only
+  AFTER the LKW workflow returns 2xx. If the bridge crashes between AMQP ACK
+  and Redis SET, the broker will redeliver, and we'll reprocess — better to
+  occasionally double-process than to silently drop a message.
+
+## Local development
+
+From the monorepo root:
+
+```bash
+npm install
+npm run build --workspace=@lkw-bridges/amqp
+LKW_BRIDGE_CONFIG=packages/amqp/examples/config.example.yaml \
+  node packages/amqp/dist/index.js
+```
 
 ## License
 

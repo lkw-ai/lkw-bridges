@@ -1,7 +1,7 @@
 # @lkw-bridges/core
 
 Shared building blocks for LKW bridges. Not standalone — depended on by each
-protocol-specific package (`@lkw-bridges/amqp`, future `@lkw-bridges/kafka`, etc).
+protocol-specific package in this monorepo.
 
 ## What's here
 

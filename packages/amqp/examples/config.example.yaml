@@ -1,0 +1,64 @@
+# =============================================================================
+# lkw-bridge-amqp — example configuration
+#
+# How to run:
+#   1. Copy this file to config.yaml and edit the queues[] section
+#   2. Set environment variables: AMQP_URL, LKW_API_KEY, REDIS_URL
+#   3. Run:
+#        docker run -d \
+#          --name lkw-bridge \
+#          -e AMQP_URL=$AMQP_URL \
+#          -e LKW_API_KEY=$LKW_API_KEY \
+#          -e REDIS_URL=$REDIS_URL \
+#          -v $(pwd)/config.yaml:/etc/bridge/config.yaml \
+#          ghcr.io/lkw-ai/lkw-bridges-amqp:latest
+# =============================================================================
+
+logLevel: info
+
+amqp:
+  url: ${AMQP_URL} # e.g. amqp://user:pass@broker.example.com:5672
+  heartbeatSeconds: 30
+  clientName: lkw-bridge
+
+lkw:
+  apiBaseUrl: https://api.lkw.digital
+  apiKey: ${LKW_API_KEY}
+  requestTimeoutMs: 30000
+
+# Optional — required only if any queue below has dedupTtlSeconds > 0
+redis:
+  url: ${REDIS_URL} # e.g. redis://localhost:6379
+
+queues:
+  # Simple example: every message on `orders.created` triggers one workflow
+  - name: orders.created
+    workflowId: 00000000-0000-0000-0000-000000000000
+    prefetch: 1
+    requeueOnFailure: false
+    dedupTtlSeconds: 86400 # 24h idempotency
+
+  # High-throughput example: bigger prefetch, shorter dedup window
+  - name: events.shipments.status
+    workflowId: 11111111-1111-1111-1111-111111111111
+    prefetch: 10
+    requeueOnFailure: false
+    dedupTtlSeconds: 600 # 10 minutes
+
+  # Routing-key dispatch: same queue, different workflows by routing key
+  - name: events.notifications
+    workflowId: 22222222-2222-2222-2222-222222222222 # default workflow
+    prefetch: 5
+    requeueOnFailure: false
+    dedupTtlSeconds: 3600
+    routingMap:
+      email: 33333333-3333-3333-3333-333333333333
+      sms: 44444444-4444-4444-4444-444444444444
+      push: 55555555-5555-5555-5555-555555555555
+
+  # No dedup: at-least-once delivery with no idempotency window
+  - name: telemetry.heartbeat
+    workflowId: 66666666-6666-6666-6666-666666666666
+    prefetch: 50
+    requeueOnFailure: true # retry on failure
+    dedupTtlSeconds: 0 # disable Redis dedup
