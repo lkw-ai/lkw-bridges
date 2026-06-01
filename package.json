@@ -1,0 +1,38 @@
+{
+  "name": "lkw-bridges",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Monorepo of LKW bridges — adapters that translate external messaging protocols (AMQP, Kafka, MQTT, SQS, etc) into HTTP webhooks against the LKW low-code workflow platform.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "tsc -b --noEmit && npm run lint --workspaces --if-present",
+    "clean": "tsc -b --clean && rm -rf packages/*/node_modules node_modules"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lkw-ai/lkw-bridges.git"
+  },
+  "homepage": "https://github.com/lkw-ai/lkw-bridges",
+  "keywords": [
+    "lkw",
+    "workflow",
+    "automation",
+    "bridge",
+    "amqp",
+    "kafka",
+    "mqtt"
+  ]
+}

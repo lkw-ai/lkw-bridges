@@ -1,0 +1,71 @@
+# =============================================================================
+# Exemplo de config para o cliente ARCOM.
+#
+# Cenário: ARCOM tem um broker RabbitMQ interno onde o SIGA publica eventos
+# operacionais (rota criada, carga liberada, complemento de pedido, etc).
+# Cada evento dispara um workflow específico na plataforma LKW.
+#
+# Como rodar:
+#   1. Salvar este arquivo como config.yaml na infra da ARCOM
+#   2. Setar envs: AMQP_URL, LKW_API_KEY, REDIS_URL
+#   3. Rodar:
+#        docker run -d \
+#          --name lkw-bridge-arcom \
+#          -e AMQP_URL=$AMQP_URL \
+#          -e LKW_API_KEY=$LKW_API_KEY \
+#          -e REDIS_URL=$REDIS_URL \
+#          -v $(pwd)/config.yaml:/etc/bridge/config.yaml \
+#          ghcr.io/lkw-ai/lkw-bridges-amqp:latest
+# =============================================================================
+
+logLevel: info
+
+amqp:
+  url: ${AMQP_URL} # ex: amqp://siga:senha@rabbitmq.arcom.internal:5672
+  heartbeatSeconds: 30
+  clientName: lkw-bridge-arcom
+
+lkw:
+  apiBaseUrl: https://api.lkw.digital
+  apiKey: ${LKW_API_KEY}
+  requestTimeoutMs: 30000
+
+# Opcional: necessário se alguma queue tem dedupTtlSeconds > 0
+redis:
+  url: ${REDIS_URL} # ex: redis://localhost:6379
+
+queues:
+  # Roteirização: rota criada no SIGA → dispara cálculo de custo em tempo real (ARCOM #2)
+  - name: siga.rota.criada
+    workflowId: 5e816a27-9c3d-4e4e-90f0-ce1fb585f4bb
+    prefetch: 1
+    requeueOnFailure: false
+    dedupTtlSeconds: 86400 # 24h
+
+  # Fim do processamento (tela G) → notificação ao faturista (ARCOM #13)
+  - name: siga.processamento.concluido
+    workflowId: c9a0cbfe-4de8-4069-9b1d-1b4e36fe1ef4
+    prefetch: 5
+    requeueOnFailure: false
+    dedupTtlSeconds: 3600 # 1h
+
+  # Linhas armazém abaixo do mínimo → alerta proativo (ARCOM #7)
+  - name: siga.armazem.alerta
+    workflowId: 1a3ddee6-48b1-4cb3-aeb3-9cc930bf8b34
+    prefetch: 1
+    requeueOnFailure: false
+    dedupTtlSeconds: 300 # 5min — evita alerta duplicado se mesmo evento for republicado
+
+  # Status carga → notificação faturista (ARCOM #17)
+  - name: siga.carga.status
+    workflowId: ee613f8b-7b3b-4374-9654-d7cc83fb0913
+    prefetch: 10
+    requeueOnFailure: false
+    dedupTtlSeconds: 600 # 10min
+
+  # Complementos detectados pelo SIGA → alerta antes de exportar (ARCOM #6)
+  - name: siga.pedido.complemento
+    workflowId: 1b3fe32b-47e0-4b96-bf29-806f56a61e17
+    prefetch: 1
+    requeueOnFailure: false
+    dedupTtlSeconds: 86400

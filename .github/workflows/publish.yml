@@ -1,0 +1,66 @@
+# =============================================================================
+# Publish per-package Docker images to GHCR.
+#
+# Tag convention: `<package>@v<semver>`. Examples:
+#   git tag amqp@v0.2.0  →  ghcr.io/lkw-ai/lkw-bridges-amqp:0.2.0 + :latest
+#   git tag kafka@v0.1.0 →  ghcr.io/lkw-ai/lkw-bridges-kafka:0.1.0 + :latest
+#
+# Each package is versioned INDEPENDENTLY; bridge AMQP can be on v1.5 while
+# bridge Kafka is still on v0.2. The tag prefix routes the build to the right
+# package directory.
+# =============================================================================
+
+name: Publish Docker image
+
+on:
+  push:
+    tags:
+      - '*@v*'
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parse tag → package + version
+        id: parse
+        # tag = amqp@v0.2.0  → PACKAGE=amqp VERSION=0.2.0
+        run: |
+          REF="${GITHUB_REF#refs/tags/}"
+          PACKAGE="${REF%@v*}"
+          VERSION="${REF##*@v}"
+          echo "PACKAGE=$PACKAGE" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "IMAGE=${{ env.REGISTRY }}/lkw-ai/lkw-bridges-$PACKAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          # Build context is the MONOREPO ROOT so npm workspaces can resolve
+          # @lkw-bridges/core. The Dockerfile lives in the package directory.
+          context: .
+          file: ./packages/${{ steps.parse.outputs.PACKAGE }}/Dockerfile
+          push: true
+          labels: |
+            org.opencontainers.image.source=https://github.com/lkw-ai/lkw-bridges
+            org.opencontainers.image.description=LKW bridge — ${{ steps.parse.outputs.PACKAGE }}
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.version=${{ steps.parse.outputs.VERSION }}
+          tags: |
+            ${{ steps.parse.outputs.IMAGE }}:${{ steps.parse.outputs.VERSION }}
+            ${{ steps.parse.outputs.IMAGE }}:latest
